@@ -28,7 +28,7 @@ async function secretExists(name) {
   return r.status === 200;
 }
 
-function setSecret(name, value) {
+async function setSecret(name, value) {
   let lastErr = "";
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
