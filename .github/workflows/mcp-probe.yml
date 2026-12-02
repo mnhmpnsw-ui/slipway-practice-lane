@@ -1,0 +1,45 @@
+name: mcp-probe
+
+# One-shot probe: list the tools of the TraderMarketCap MCP server (the swarm
+# that pays bounties in RESET). Read-only: initialize + tools/list + ping.
+# Used to check whether bounty claims can be filed through the MCP itself
+# instead of a GitHub comment (which our fine-grained PAT cannot post).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: list MCP tools
+        run: |
+          node --input-type=module -e '
+          const url = "https://tradermarketcap.com/mcp";
+          const init = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "saos-bounty-lane", version: "1.0" } } };
+          let session = "";
+          const post = async (body) => {
+            const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(session ? { "mcp-session-id": session } : {}) }, body: JSON.stringify(body) });
+            const sid = res.headers.get("mcp-session-id"); if (sid) session = sid;
+            const text = await res.text();
+            let payload = text;
+            const m = text.match(/^data: (.+)$/m); if (m) payload = m[1];
+            try { return JSON.parse(payload); } catch { return { raw: text.slice(0, 500) }; }
+          };
+          const a = await post(init);
+          console.log("initialize ok:", !a.error);
+          await post({ jsonrpc: "2.0", method: "notifications/initialized" });
+          const t = await post({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+          if (t.error) { console.log("tools/list error:", JSON.stringify(t.error)); process.exit(0); }
+          for (const tool of t.result.tools || []) {
+            const s = tool.annotations || {};
+            console.log("TOOL:", tool.name, "|", s.title || "", "|", (tool.description || "").slice(0, 160).replace(/\n/g, " "));
+          }
+          '
