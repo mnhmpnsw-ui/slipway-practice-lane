@@ -19,7 +19,13 @@ import { newKey, addressOf } from "./slipway-practice.mjs";
 const REPO = "mnhmpnsw-ui/slipway-practice-lane";
 const BOT_NAME = process.env.BOT_NAME || "saos-sovereign-desk";
 const GH_TOKEN = process.env.GH_TOKEN || process.env.GH_PAT || "";
-if (!GH_TOKEN) throw new Error("GH_TOKEN not provided (needed to store secrets)");
+// After first registration the GH_PAT secret is deleted from the repo (by
+// design). Without it we cannot check/write secrets — assume registration is
+// complete and let the trade step's own secret validation be the gate.
+if (!GH_TOKEN) {
+  console.log("no GH_TOKEN — assuming registration already done (it is removed after first success by design)");
+  process.exit(0);
+}
 const API = "https://api.github.com";
 const H = { Authorization: `token ${GH_TOKEN}`, accept: "application/vnd.github+json" };
 
