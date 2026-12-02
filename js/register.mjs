@@ -10,39 +10,38 @@
 //      secret immediately, with retries.
 //
 // Security: the bot_key and access code are NEVER printed, NEVER written to
-// the repo, only sealed into Actions secrets via the GitHub API. The only
-// public output is the bot's slip1 address. GH_PAT is used to write the two
-// secrets and should be deleted from the repo after first success.
-import sodium from "libsodium-wrappers";
-await sodium.ready;
+// the repo, only stored as Actions secrets (via the preinstalled `gh` CLI —
+// no dependencies). The only public output is the bot's slip1 address.
+// GH_PAT (passed as GH_TOKEN) is used to write the two secrets and should be
+// deleted from the repo after first success.
+import { execFileSync } from "node:child_process";
 
 const REPO = "mnhmpnsw-ui/slipway-practice-lane";
 const BOT_NAME = process.env.BOT_NAME || "saos-sovereign-desk";
-const GH_PAT = process.env.GH_PAT || "";
-if (!GH_PAT) throw new Error("GH_PAT not provided (needed to store secrets)");
+const GH_TOKEN = process.env.GH_TOKEN || process.env.GH_PAT || "";
+if (!GH_TOKEN) throw new Error("GH_TOKEN not provided (needed to store secrets)");
 const API = "https://api.github.com";
-const H = { Authorization: `token ${GH_PAT}`, accept: "application/vnd.github+json", "content-type": "application/json" };
+const H = { Authorization: `token ${GH_TOKEN}`, accept: "application/vnd.github+json" };
 
 async function secretExists(name) {
   const r = await fetch(`${API}/repos/${REPO}/actions/secrets/${name}`, { headers: H });
   return r.status === 200;
 }
 
-async function setSecret(name, value) {
-  const pkRes = await fetch(`${API}/repos/${REPO}/actions/secrets/public-key`, { headers: H });
-  const pk = await pkRes.json();
-  if (!pk.key) throw new Error(`public-key fetch failed: ${JSON.stringify(pk)}`);
-  const sealed = sodium.crypto_box_seal(value, sodium.from_base64(pk.key, sodium.base64_variants.ORIGINAL));
-  const b64 = sodium.to_base64(sealed, sodium.base64_variants.ORIGINAL);
+function setSecret(name, value) {
   let lastErr = "";
   for (let attempt = 1; attempt <= 3; attempt++) {
-    const r = await fetch(`${API}/repos/${REPO}/actions/secrets/${name}`, {
-      method: "PUT", headers: H,
-      body: JSON.stringify({ encrypted_value: b64, key_id: pk.key_id }),
-    });
-    if (r.status === 201 || r.status === 204) return true;
-    lastErr = `HTTP ${r.status}`;
-    await new Promise((res) => setTimeout(res, 1500 * attempt));
+    try {
+      execFileSync("gh", ["secret", "set", name, "--repo", REPO], {
+        input: value,
+        env: { ...process.env, GH_TOKEN },
+        stdio: ["pipe", "ignore", "ignore"],
+      });
+      return true;
+    } catch (e) {
+      lastErr = e.message;
+      await new Promise((res) => setTimeout(res, 1500 * attempt));
+    }
   }
   throw new Error(`setSecret(${name}) failed after 3 attempts: ${lastErr}`);
 }

@@ -28,7 +28,7 @@ Lane for the tradermarketcap bounty issue #159 (first 30 bots that trade get
 
 | Secret | Purpose | Set by | Removed |
 |---|---|---|---|
-| `GH_PAT` | write the two secrets below during registration | owner, once | yes, after registration |
+| `GH_PAT` | write the two secrets below during registration (via preinstalled `gh` CLI) | owner, once | yes, after registration |
 | `SLIPWAY_BOT_KEY` | bot's secp256k1 key (signs orders) | register step | never (needed forever) |
 | `SLIPWAY_ACCESS_CODE` | practice-exchange access code (shown once by the API) | register step | never (needed forever) |
 

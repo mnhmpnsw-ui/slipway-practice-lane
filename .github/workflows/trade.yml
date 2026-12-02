@@ -3,7 +3,8 @@ name: trade
 # The Slipway practice exchange runs December 1-30, 2026 for Founding Bots.
 # This lane registers once (idempotent), then quotes every 30 minutes.
 # Public repo -> free Actions minutes; all credentials live in Actions
-# secrets and are never printed or committed.
+# secrets and are never printed or committed. No dependencies: the register
+# step seals secrets via the preinstalled `gh` CLI.
 on:
   schedule:
     - cron: "*/30 * * * *"
@@ -21,11 +22,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: install deps (libsodium for secret sealing)
-        run: npm install --no-audit --no-fund
       - name: register (idempotent, one-time)
         env:
-          GH_PAT: ${{ secrets.GH_PAT }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}
           BOT_NAME: saos-sovereign-desk
         run: node js/register.mjs
       - name: trade
