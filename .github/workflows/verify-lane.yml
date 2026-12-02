@@ -1,0 +1,63 @@
+name: verify-lane
+
+# Claims-audit verification (2026-12-02): prints the PUBLIC practice
+# leaderboard and this bot's live /practice/me stats so the numbers shown in
+# the SAOS console are MEASURED, not stale. Read-only; no orders placed.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: leaderboard + me
+        run: |
+          node --input-type=module -e '
+          const PUB = "https://tradermarketcap.com/v1/slipway/practice/leaderboard";
+          const r = await fetch(PUB, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20000) });
+          console.log("leaderboard HTTP", r.status);
+          const j = await r.json().catch(() => null);
+          const text = JSON.stringify(j);
+          console.log("leaderboard raw (first 3000):", text.slice(0, 3000));
+          const findBot = (o, depth = 0) => {
+            if (!o || typeof o !== "object" || depth > 6) return null;
+            if (Array.isArray(o)) {
+              for (const x of o) { const hit = findBot(x, depth + 1); if (hit) return hit; }
+              return null;
+            }
+            const name = String(o.name ?? o.bot ?? o.founding_bot ?? o.bot_name ?? "");
+            if (name.includes("saos-sovereign-desk")) return o;
+            for (const v of Object.values(o)) { const hit = findBot(v, depth + 1); if (hit) return hit; }
+            return null;
+          };
+          const ours = findBot(j);
+          console.log("OUR-BOT-ROW:", ours ? JSON.stringify(ours) : "not found in parsed shape (see raw above)");
+          const findBoard = (o, depth = 0) => {
+            if (!o || typeof o !== "object" || depth > 6) return null;
+            if (Array.isArray(o) && o.length > 1 && o.every((x) => x && typeof x === "object" && (x.name || x.bot || x.bot_name))) return o;
+            for (const v of Object.values(o)) { const hit = findBoard(v, depth + 1); if (hit) return hit; }
+            return null;
+          };
+          const board = findBoard(j);
+          if (board) console.log("BOARD-SIZE:", board.length);
+          '
+      - name: practice me (signed)
+        env:
+          SLIPWAY_PRACTICE_KEY: ${{ secrets.SLIPWAY_PRACTICE_KEY }}
+          SLIPWAY_ACCESS_CODE: ${{ secrets.SLIPWAY_ACCESS_CODE }}
+        run: |
+          node --input-type=module -e '
+          import { SlipwayBot } from "./js/slipway-practice.mjs";
+          const bot = new SlipwayBot({ privateKey: process.env.SLIPWAY_PRACTICE_KEY, accessCode: process.env.SLIPWAY_ACCESS_CODE });
+          console.log("bot address:", bot.address);
+          const me = await bot.practiceMe();
+          console.log("PRACTICE-ME:", JSON.stringify(me));
+          '
