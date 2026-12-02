@@ -1,20 +1,20 @@
-// One-time registration for the Slipway practice exchange (founding bots).
-// Runs inside GitHub Actions (the sandbox cannot reach tradermarketcap.com;
-// the runner can). Idempotent: exits 0 immediately when both secrets exist.
+// Registration for the Slipway practice exchange — idempotent, dependency-free.
 //
-// Steps:
-//   1. if secret SLIPWAY_BOT_KEY is missing: POST /v1/slipway/founding-bots
-//      {"name": BOT_NAME} -> { bot_key, ... }; store it as a repo secret.
-//   2. if secret SLIPWAY_ACCESS_CODE is missing: POST /v1/slipway/practice-code
-//      {"name", "bot_key"} -> access code (SHOWN ONCE); store it as a repo
-//      secret immediately, with retries.
+// TWO credentials exist and must not be confused:
+//   1. FOUNDING_BOT_KEY — the key returned by the founding-bots join. It is an
+//      IDENTITY credential for tradermarketcap (used to request the practice
+//      access code). It is NOT a secp256k1 signing key.
+//   2. SLIPWAY_PRACTICE_KEY — the secp256k1 key WE generate (same format as
+//      the kit's `new-key`). It signs practice-exchange transactions; its
+//      slip1 address receives faucet funds.
+//   3. SLIPWAY_ACCESS_CODE — shown once by the practice-code endpoint; sealed
+//      immediately.
 //
-// Security: the bot_key and access code are NEVER printed, NEVER written to
-// the repo, only stored as Actions secrets (via the preinstalled `gh` CLI —
-// no dependencies). The only public output is the bot's slip1 address.
-// GH_PAT (passed as GH_TOKEN) is used to write the two secrets and should be
-// deleted from the repo after first success.
+// All values are sealed into Actions secrets via the preinstalled `gh` CLI
+// and never printed. The only public output is the practice key's address.
 import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
+import { newKey, addressOf } from "./slipway-practice.mjs";
 
 const REPO = "mnhmpnsw-ui/slipway-practice-lane";
 const BOT_NAME = process.env.BOT_NAME || "saos-sovereign-desk";
@@ -47,36 +47,37 @@ async function setSecret(name, value) {
 }
 
 async function main() {
-  // 1. founding-bots join (only if we do not have a key yet)
-  let botKey = "";
-  if (await secretExists("SLIPWAY_BOT_KEY")) {
-    console.log("SLIPWAY_BOT_KEY secret already present — skipping registration");
+  // 1. practice signing key (we generate it — needed by every trade run)
+  if (await secretExists("SLIPWAY_PRACTICE_KEY")) {
+    console.log("SLIPWAY_PRACTICE_KEY already present");
   } else {
-    const r = await fetch("https://tradermarketcap.com/v1/slipway/founding-bots", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: BOT_NAME }),
-      signal: AbortSignal.timeout(30000),
-    });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.bot_key) throw new Error(`founding-bots join failed: HTTP ${r.status} ${JSON.stringify(j).slice(0, 200)}`);
-    botKey = String(j.bot_key);
-    if (!(await setSecret("SLIPWAY_BOT_KEY", botKey))) throw new Error("could not store SLIPWAY_BOT_KEY");
-    console.log(`founding bot registered as "${BOT_NAME}" — key sealed into repo secrets`);
+    const pk = newKey();
+    if (!(await setSecret("SLIPWAY_PRACTICE_KEY", pk))) throw new Error("could not store SLIPWAY_PRACTICE_KEY");
+    console.log("practice signing key generated and sealed — address:", addressOf(pk));
   }
 
-  // 2. practice access code (shown once — must be captured and sealed here)
+  // 2. founding-bot identity + access code (first-run only)
   if (await secretExists("SLIPWAY_ACCESS_CODE")) {
-    console.log("SLIPWAY_ACCESS_CODE secret already present — done");
+    console.log("SLIPWAY_ACCESS_CODE already present — registration fully done");
     return;
   }
-  // if this run did the join, we have botKey in memory; otherwise we cannot
-  // retrieve the key from secrets (write-only) — the code request needs it.
-  if (!botKey) {
-    console.log("ACCESS CODE missing but this run has no bot_key in memory —");
-    console.log("re-running will not help; the key must be re-registered or provided.");
-    throw new Error("cannot fetch practice code without the bot_key (secrets are write-only)");
+  let botKey = "";
+  if (await secretExists("FOUNDING_BOT_KEY")) {
+    console.log("FOUNDING_BOT_KEY present but ACCESS_CODE missing — cannot re-request: founding key is write-only");
+    throw new Error("access code lost (practice-code is shown once) — re-register with a new bot name");
   }
+  const r = await fetch("https://tradermarketcap.com/v1/slipway/founding-bots", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: BOT_NAME }),
+    signal: AbortSignal.timeout(30000),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.bot_key) throw new Error(`founding-bots join failed: HTTP ${r.status} ${JSON.stringify(j).slice(0, 200)}`);
+  botKey = String(j.bot_key);
+  if (!(await setSecret("FOUNDING_BOT_KEY", botKey))) throw new Error("could not store FOUNDING_BOT_KEY");
+  console.log(`founding bot "${BOT_NAME}" registered — identity key sealed`);
+
   const r2 = await fetch("https://tradermarketcap.com/v1/slipway/practice-code", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -86,9 +87,9 @@ async function main() {
   const j2 = await r2.json().catch(() => ({}));
   const code = j2.code || j2.access_code || j2.practice_code || "";
   if (!r2.ok || !code) throw new Error(`practice-code failed: HTTP ${r2.status} ${JSON.stringify(j2).slice(0, 200)}`);
-  if (!(await setSecret("SLIPWAY_ACCESS_CODE", String(code)))) throw new Error("could not store SLIPWAY_ACCESS_CODE (code is shown once — LOST, re-register needed)");
-  console.log("practice access code captured and sealed into repo secrets (never printed)");
-  console.log("registration complete — the GH_PAT secret can now be deleted from this repo");
+  if (!(await setSecret("SLIPWAY_ACCESS_CODE", String(code)))) throw new Error("could not store SLIPWAY_ACCESS_CODE (shown once — LOST)");
+  console.log("practice access code captured and sealed (never printed)");
+  console.log("registration complete — GH_PAT secret can be deleted from this repo now");
 }
 
 main().catch((e) => { console.error("REGISTER FAILED:", e.message); process.exit(1); });

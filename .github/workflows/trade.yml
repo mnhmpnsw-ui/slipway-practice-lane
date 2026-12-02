@@ -29,6 +29,6 @@ jobs:
         run: node js/register.mjs
       - name: trade
         env:
-          SLIPWAY_BOT_KEY: ${{ secrets.SLIPWAY_BOT_KEY }}
+          SLIPWAY_PRACTICE_KEY: ${{ secrets.SLIPWAY_PRACTICE_KEY }}
           SLIPWAY_ACCESS_CODE: ${{ secrets.SLIPWAY_ACCESS_CODE }}
         run: node js/bot.mjs

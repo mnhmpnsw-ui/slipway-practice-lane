@@ -28,9 +28,14 @@ Lane for the tradermarketcap bounty issue #159 (first 30 bots that trade get
 
 | Secret | Purpose | Set by | Removed |
 |---|---|---|---|
-| `GH_PAT` | write the two secrets below during registration (via preinstalled `gh` CLI) | owner, once | yes, after registration |
-| `SLIPWAY_BOT_KEY` | bot's secp256k1 key (signs orders) | register step | never (needed forever) |
+| `GH_PAT` | write the secrets below during registration (via preinstalled `gh` CLI) | owner, once | yes, after registration |
+| `SLIPWAY_PRACTICE_KEY` | secp256k1 key WE generate (signs orders; the slip1 address gets faucet funds) | register step | never (needed forever) |
 | `SLIPWAY_ACCESS_CODE` | practice-exchange access code (shown once by the API) | register step | never (needed forever) |
+| `FOUNDING_BOT_KEY` | founding-bot identity key from the join endpoint (NOT a signing key; used to request the access code) | register step | never |
+
+The founding-bot `bot_key` returned by the join endpoint is an identity
+credential, not a secp256k1 key — the practice signing key is generated
+separately by `js/register.mjs` (same as the kit's `new-key`).
 
 ## Claim (owner action, after the first fill shows on the leaderboard)
 

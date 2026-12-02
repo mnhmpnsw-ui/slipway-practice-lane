@@ -13,10 +13,11 @@
 // and every run is safe to repeat.
 import { SlipwayBot } from "./slipway-practice.mjs";
 
-const key = process.env.SLIPWAY_BOT_KEY || "";
+const key = process.env.SLIPWAY_PRACTICE_KEY || "";
 const code = process.env.SLIPWAY_ACCESS_CODE || "";
-if (!key || !code) throw new Error("SLIPWAY_BOT_KEY / SLIPWAY_ACCESS_CODE secrets missing");
-if (!/^[0-9a-f]{64}$/.test(key)) throw new Error("SLIPWAY_BOT_KEY is not a 64-hex private key");
+if (!key || !code) throw new Error("SLIPWAY_PRACTICE_KEY / SLIPWAY_ACCESS_CODE secrets missing");
+
+if (!/^[0-9a-f]{64}$/.test(key)) throw new Error(`SLIPWAY_PRACTICE_KEY is not a 64-hex key (len ${key.length})`);
 
 const bot = new SlipwayBot({ privateKey: key, accessCode: code });
 console.log("bot address:", bot.address);
